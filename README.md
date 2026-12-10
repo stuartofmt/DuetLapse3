@@ -18,8 +18,8 @@ Documentation for each version - installation, settings, gcode commands and chan
 
 | duetLapse3 | For DWC / DSF | Documentation | Code |
 | --- | --- | --- | --- |
-| 6.2 | 3.7 | [docs/6.2](docs/6.2/README.md) - in development | [3.7.x](https://github.com/stuartofmt/DuetLapse3/tree/3.7.x) branch |
-| 6.1 | 3.7 | [docs/6.1](docs/6.1/README.md) | [3.7.x](https://github.com/stuartofmt/DuetLapse3/tree/3.7.x) branch, release `v6.1.x` |
+| 6.2 | 3.7 | [docs/6.2](docs/6.2/README.md) - in development | [3.7.1](https://github.com/stuartofmt/DuetLapse3/tree/3.7.1) branch |
+| 6.1 | 3.7 | [docs/6.1](docs/6.1/README.md) | [3.7.0](https://github.com/stuartofmt/DuetLapse3/tree/3.7.0) branch, release [`v6.1.0-dwc3.7`](https://github.com/stuartofmt/DuetLapse3/releases/tag/v6.1.0-dwc3.7) |
 | 5.3 | 3.6 | In the [3.6.x](https://github.com/stuartofmt/DuetLapse3/tree/3.6.x) branch | [3.6.x](https://github.com/stuartofmt/DuetLapse3/tree/3.6.x) branch |
 
 Older versions are in the [Archived](https://github.com/stuartofmt/DuetLapse3/tree/Archived) branch.

@@ -1,6 +1,6 @@
 # duetLapse3 6.0.0 – change notes
 
-What changed since the 3.6 version (DuetLapse3 5.3.7, for DWC / DSF 3.6), described by what it does rather than how the code does it. This is the work for the 3.7.x branch (DWC / DSF 3.7).
+What changed since the 3.6 version (DuetLapse3 5.3.7, for DWC / DSF 3.6), described by what it does rather than how the code does it. This is the work for the 3.7.0 branch (DWC / DSF 3.7).
 
 ## At a glance
 

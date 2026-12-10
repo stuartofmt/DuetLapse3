@@ -23,7 +23,7 @@ The page updates by itself as things change - there's no need to reload it.
 
 The settings are kept in `duetLapse3.json` (in `sys/duetLapse3` for the plugin) and are changed on the page: the file can't be edited by hand. If it is missing or damaged, duetLapse3 makes a new one with the default values.
 
-The page is in the browser's language when there is a translation for it, otherwise English. Add `?lang=<code>` to the address to choose one, e.g. `?lang=de`. The page is in English, German (`de`), French (`fr`) and Spanish (`es`); see [ui/README.md](https://github.com/stuartofmt/DuetLapse3/blob/3.7.x/ui/README.md) to add a language. The log is always in English.
+The page is in the browser's language when there is a translation for it, otherwise English. Add `?lang=<code>` to the address to choose one, e.g. `?lang=de`. The page is in English, German (`de`), French (`fr`) and Spanish (`es`); see [ui/README.md](https://github.com/stuartofmt/DuetLapse3/blob/3.7.1/ui/README.md) to add a language. The log is always in English.
 
 Dates on the Files tab are in the browser's regional format, for example day/month/year for English (UK). It comes from the browser's language settings, not the computer's, so put the region you want first there. Adding the region to `?lang=` also sets it, e.g. `?lang=en-GB`.
 

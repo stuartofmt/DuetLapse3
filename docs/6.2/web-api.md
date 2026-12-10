@@ -49,4 +49,4 @@ These take a POST with the settings as JSON, e.g. `{"capture_seconds": 30}`. Eve
 
 Action URLs from earlier versions, such as `http://<this computer>:<port>/?command=start`, still work. The old `?displayStatus` style calls, which returned parts of the old page, have been removed; use `/api/status` and the other JSON URLs instead.
 
-The page itself is built from `ui/` (see [ui/README.md](https://github.com/stuartofmt/DuetLapse3/blob/3.7.x/ui/README.md)).
+The page itself is built from `ui/` (see [ui/README.md](https://github.com/stuartofmt/DuetLapse3/blob/3.7.1/ui/README.md)).
