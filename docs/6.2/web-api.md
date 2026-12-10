@@ -23,8 +23,10 @@ All of these use GET.
 
 duetLapse3 has no login, so the API protects itself in two ways:
 
-- **Only the image folder.** `/getfile`, `/api/files`, `/delete`, `/zip` and `/makevideo` only accept paths inside the image folder (`<image_dir>/<computer>/<printer>`); `/getfile` also serves the log files. Anything else gets a 403. The image folder itself can't be deleted, zipped or made into a video.
+- **Only the image folder.** `/getfile`, `/api/files`, `/delete`, `/zip` and `/makevideo` only accept paths inside the image folder (`<image_dir>/<computer>/<printer>`); `/getfile` also serves the log files. Anything else gets a 403. The image folder itself can't be deleted, zipped or made into a video, and the current print's folder can't be deleted or zipped (409).
 - **Not from other web sites.** A request that a browser says came from another site (or from another port on the same computer, such as DWC's own page) gets a 403, so a web page can't make your browser start, stop, delete or zip. The page itself loads anywhere, including in DWC. Scripts, `curl` and gcode commands (`M3291`) aren't affected; neither is typing an action URL into the browser's address bar.
+- **Only DWC can frame the page.** The page can only be shown inside DWC (on this computer or the printer, by its address or name) - not inside another site's page, which could trick clicks on it. If DWC is opened by a name duetLapse3 doesn't know (e.g. your own DNS name), open the page directly at its own address.
+- **Passwords stay on the computer.** The printer password, and the password in a camera URL with a login (`http://user:password@...`), are sent to the page as `••••••••`; saving that keeps the saved password.
 
 ## Data
 
@@ -37,7 +39,7 @@ The page reads its data as JSON:
 | `/api/files?path=<folder>` | The files in a folder (blank = the top folder) |
 | `/api/log?offset=<n>&number=<n>` | The log file from byte `offset`, in whole lines, with the `offset` and log `number` to ask for next. With no offset, or if a new log has started since `number`: the last 256 KB. `previous` is the path of the previous log |
 | `/api/settings?tab=<tab>` | The settings shown on a tab (`config` is General on the Config tab, and `capture`, `execution` and `files` are its other tabs, or `video`), with their values. The printer password is never sent: when one is set, `••••••••` is sent instead, and saving that keeps the password |
-| `/api/cameras` | Each camera's URL and whether it is on |
+| `/api/cameras` | Each camera's URL (with any login password as `••••••••`) and whether it is on |
 
 ## Saving settings
 

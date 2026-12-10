@@ -166,7 +166,10 @@ Bugs that existed before this work:
 
 - **Files outside the image folder:** the API could read, list, delete or zip any file or folder on the computer. It is now limited to the image folder (and the log files) - see [web API](web-api.md#limits).
 - **Requests from other web sites:** any web page could make the browser of someone using duetLapse3 call its actions (e.g. delete files, terminate). These are now refused.
-- **Printer password on the page:** the Config tab was sent the printer password. It now gets a placeholder that keeps the password when saved.
+- **Printer password on the page:** the Config tab was sent the printer password. It now gets a placeholder that keeps the password when saved. Camera URL passwords are treated the same way.
+- **Printer address:** `duet_ip` could hold anything, including `/`, which made the whole disk the image folder. It must now be a host name or IP address (with an optional `:port`).
+- **Framing:** any web site could show the page in a frame and trick clicks on it. Only DWC can now.
+- **Current print's folder:** it could be deleted or zipped through the API (the page already hid those actions).
 - **Gcode commands:** `M3291 B"/command/../delete?..."` got past the check that gcode can only use `/command/...`, `/change` and `/snapshot`.
 - **Passwords with `&`, `#`, `+` or `%`:** they were not URL-encoded, so logging in to the printer failed.
 - **Unexpected stops:** duetLapse3 stopped (UNRECOVERABLE ERROR) when `end_hold` × `fps` was 1, when the printer was lost while parking, when a folder or video could not be moved, and when the printer address could not be used in a URL.
