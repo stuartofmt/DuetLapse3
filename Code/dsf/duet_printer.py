@@ -96,6 +96,9 @@ def urlCall(url, post):
             logger.debug(str(e))
             logger.debug('!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\n')
             error = 'Timed Out'
+        except requests.exceptions.RequestException as e:  # e.g. an address that can't be used in a url
+            logger.info('Could not call the printer: ' + str(e) + '\n')
+            error = 'Request Error'
 
         if error == '':  # call returned something
             code = r.status_code
@@ -145,7 +148,7 @@ def loginSBC():
     # Returns ('SBC', 200) if connected, otherwise ('', code)
     URL = ('http://' + printerAddress() + '/machine/disconnect')  # Close any open session
     r = urlCall(URL,  False)
-    URL = ('http://' + printerAddress() + '/machine/connect?password=' + state.duet_password)  # Connect with password
+    URL = ('http://' + printerAddress() + '/machine/connect?password=' + urllib.parse.quote(state.duet_password, safe=''))  # Connect with password
     r = urlCall(URL,  False)
     code = r.status_code
     if code == 200:
@@ -177,7 +180,7 @@ def loginStandalone():
     # Returns ('rr_model', 200) if connected, otherwise ('', code)
     URL = ('http://' + printerAddress() + '/rr_disconnect')  # Close any open session
     r = urlCall(URL,  False)
-    URL = ('http://' + printerAddress() + '/rr_connect?password=' + state.duet_password)  # Connect with password
+    URL = ('http://' + printerAddress() + '/rr_connect?password=' + urllib.parse.quote(state.duet_password, safe=''))  # Connect with password
     r = urlCall(URL,  False)
     code = r.status_code
     if code == 200:
@@ -561,7 +564,7 @@ def getPosition():
     except (TypeError, KeyError, IndexError) as e:
         logger.debug('Could not get Position Info')
         logger.debug(str(e))
-    return 'disconnected'
+    return 'disconnected', 'disconnected', 'disconnected'  # Three values, as getDuet returns them
 
 
 def sendDuetGcode(model, command):
@@ -573,9 +576,8 @@ def sendDuetGcode(model, command):
         URL = 'http://' + printerAddress() + '/machine/code'
         r = urlCall(URL,  command)
     invalidateModel()  # The gcode may change the printer - read it again next time
-
-    if r.ok:
-        return
+    if not r.ok:
+        logger.info('Gcode ' + command + ' failed: ' + str(r.status_code) + ' ' + str(r.reason))
 
 
 def isPlugin(model):

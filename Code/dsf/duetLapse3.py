@@ -88,25 +88,6 @@ def setStartValues():
 ###########################
 
 
-def returncode(code):  # Defined here - used by calling programs
-    codes = {0: 'Not Used',
-             1: 'OS error',
-             2: 'Invalid options combination',
-             3: 'Missing software dependency',
-             4: 'No response from Printer',
-             5: 'Incorrect Printer version',
-             6: 'Process is already running',
-             7: 'HTTP server terminated',
-             8: 'Port already in use',
-             9: 'Cannot connect to printer'
-             }
-    if code in codes:
-        text = codes[code]
-    else:
-        text = str(code) + ' is an unidentified Code'
-    return text
-
-
 ####################################################
 # Settings - read from duetLapse3.json
 ####################################################
@@ -287,29 +268,22 @@ def runSubprocess(cmd, lowPriority=False):
     logger.debug('RUNNING SUBPROCESS WITH ' + str(cmd))
     flags = getattr(subprocess, 'BELOW_NORMAL_PRIORITY_CLASS', 0) if lowPriority and state.win else 0
     try:
-        # A list of arguments runs without a shell, so paths with spaces etc. are safe
-        result = subprocess.run(cmd, capture_output=True, text=True, check=True, shell=isinstance(cmd, str), creationflags=flags)
-
-        logger.debug('Return Code = ' + str(result.returncode))
-        logger.debug('stdout = ' + str(result.stdout))
-        logger.debug('stderr = ' + str(result.stderr))
-        if result.returncode == 0:
-            logger.debug('Command Success : ' + str(cmd))
-            if result.stdout != '':
-                logger.debug(str(result.stdout))
-            return True
-        else:
-            logger.info('Command Failure: ' + str(cmd))
-            logger.debug('Error = ' + str(result.stderr))
-            logger.debug('Response = ' + str(result.stdout))
-            return False
-    except (subprocess.TimeoutExpired):
-        logger.info('Call Timed Out: ' + str(cmd))
+        # cmd is a list of arguments - run without a shell, so paths with spaces etc. are safe
+        result = subprocess.run(cmd, capture_output=True, text=True, check=True, creationflags=flags)
+    except subprocess.CalledProcessError as e:  # Not return code 0
+        logger.info('Command Failure: ' + str(cmd))
+        logger.info('Return Code = ' + str(e.returncode))
+        logger.debug('Error = ' + str(e.stderr))
+        logger.debug('Response = ' + str(e.stdout))
         return False
-    except (subprocess.CalledProcessError, OSError) as e:
+    except OSError as e:
         logger.info('Command Exception: ' + str(cmd))
         logger.info('Exception = ' + str(e))
         return False
+    logger.debug('Command Success : ' + str(cmd))
+    logger.debug('stdout = ' + str(result.stdout))
+    logger.debug('stderr = ' + str(result.stderr))
+    return True
 
 
 def applySettings(args):
@@ -650,7 +624,6 @@ def init():
 
     # Select a free port if port = 0 (or the given port is in use) - same as duetPrintGuard
     state.ip, state.port = validatePort(state.port)
-    state.httpListener = True
     saveUiAddress(state.ip)
 
     ########################################################################
@@ -927,23 +900,14 @@ def listTopDir():
 
 
 def makeArchive(source):
-    destination = source + '.zip'
-    format = pathlib.Path(destination).suffix
-    name = destination.replace(format, '')
-    format = format.replace('.', '')
-    archive_from = os.path.dirname(source)
-    archive_to = os.path.basename(source.strip(os.sep))
+    # <source>.zip - the folder and everything in it
+    source = os.path.normpath(source)
     try:
-        shutil.make_archive(name, format, archive_from, archive_to)
-        shutil.move('%s.%s' % (name, format), destination)
-        msg = 'Zip processing completed'
-        logger.info(msg)
-    except Exception as msg1:
-        msg = 'Error: There was a problem creating the zip file'
-        msg = msg + str(msg1)
-        logger.info(msg)
+        shutil.make_archive(source, 'zip', os.path.dirname(source), os.path.basename(source))
+        logger.info('Zip processing completed: ' + source + '.zip')
+    except Exception as e:
+        logger.info('Error: There was a problem creating the zip file ' + str(e))
     state.filesVersion += 1
-    return msg
 
 
 def cameraFolder(directory):
@@ -1022,6 +986,7 @@ def createVideo(directory, cameras=None):
         videoEvent(False, Message('videoNoImages', 'Cannot create a video - there are no images in ' + os.path.basename(jobdir), folder=os.path.basename(jobdir)))
         return msg
 
+    results = []  # One message per camera
     for cameraname, (folder, frame) in found.items():
         if state.video_length > 0:
             if frame < state.video_length:
@@ -1037,7 +1002,8 @@ def createVideo(directory, cameras=None):
             logger.info('frame = ' + str(frame) + ' thisfps = ' + str(thisfps) + ' fps = ' + str(state.fps) + ' video_length = ' + str(state.video_length) + ' min_video_seconds = ' + str(state.min_video_seconds))
             videoEvent(False, Message('videoTooShort', cameraname + ': not enough images for a video (' + str(frame) + ' - ' + str(imagesForVideo()) + ' needed)',
                                       camera=cameraname, frames=frame, needed=imagesForVideo()), cameraname)
-            return msg
+            results.append(msg)
+            continue  # The other camera may have enough
 
         logger.info(cameraname + ': now making ' + str(frame) + ' frames into a video with fps = ' + str(thisfps))
         if 250 < frame:
@@ -1052,7 +1018,8 @@ def createVideo(directory, cameras=None):
             msg = 'Error: could not create ' + videos + ' -- ' + str(e)
             logger.info(msg)
             videoEvent(False, msg, cameraname)
-            return msg
+            results.append(msg)
+            continue
         fn = os.path.join(videos, os.path.basename(jobdir) + '_' + cameraname + '_' + timestamp + '.mp4')
         tmpfn = os.path.join(videos, '.tmpvideo.mp4')  # Hidden from the Files tab until it is finished
         location = os.path.join(folder, cameraname + '_%08d.jpeg')
@@ -1068,20 +1035,20 @@ def createVideo(directory, cameras=None):
                     os.remove(tmpfn)
                 except OSError as e:
                     logger.info('Error deleting file ' + str(e))
-            return msg
         else:
             try:
                 shutil.move(tmpfn, fn)
                 logger.info('Video processing completed for ' + cameraname)
                 logger.info('Video is in file ' + fn)
-                msg = 'Video(s) successfully created'
+                msg = cameraname + ': video created'
                 videoEvent(True, Message('videoCreated', 'Video created'), cameraname, fn)
-            except shutil.Error as e:
+            except OSError as e:  # shutil.Error is an OSError
                 msg = 'Error on move of temp video file ' + str(e)
                 logger.info(msg)
                 videoEvent(False, msg, cameraname)
+        results.append(msg)
 
-    return msg
+    return '\n'.join(results)
 
 
 def ffmpegRunning():
@@ -1178,25 +1145,21 @@ def renameWorkingDir(thisDir):
         shutil.move(thisDir, nextWorkingDir)
         logger.debug('Renaming working directory: ' + nextWorkingDir)
         state.workingDirStatus = 1
-    except shutil.Error as e:
+    except OSError as e:  # shutil.Error is an OSError
         logger.info('Error on move of workingDir ' + str(e))
         state.workingDirStatus = 0
     return nextWorkingDir
 
 
 def cleanupFiles(phase):
+    # phase: startup, stop or terminate
     logger.debug('*****  Cleaning up files for phase:  ' + phase + '  *****')
-    pidlist = getRunningInstancePids()
-
-    dirlist = listTopDir()
-
-    # Make and clean up directorys.
 
     if phase == 'startup':
         if state.image_cleanup == 'never':
             return
-
-        for dirs in dirlist:  # Delete old dirs and files
+        pidlist = getRunningInstancePids()
+        for dirs in listTopDir():  # Delete old dirs and files
             split_dirs = dirs.split("_", 1)
             dirpid = split_dirs[0]
 
@@ -1214,12 +1177,10 @@ def cleanupFiles(phase):
             if os.path.isdir(state.workingDir):  # It has a video - the next images go in a new folder
                 setNextWorkingDir()
 
-    elif phase == 'restart':  # new image directory will be created on first capture
-        pass
-
     elif phase == 'terminate':
         if state.image_cleanup == 'on_print_complete':
-            for dirs in dirlist:
+            pidlist = getRunningInstancePids()
+            for dirs in listTopDir():
                 dirpid = dirs.split('_', 1)[0]
                 fn = os.path.join(state.topDir, dirs)
                 if os.path.isdir(fn) and (dirpid == state.pid or dirpid not in pidlist):  # Not another running duetLapse3's - its videos are kept
@@ -1310,9 +1271,11 @@ def checkForPause(layer):
             while True:
                 time.sleep(loopinterval)  # wait and try again
                 xpos, ypos, _ = getDuet(getPosition)
-                if state.connectionState is False:
+                if state.connectionState is False or state.terminateState == 1:
                     return
-                if (abs(xpos - state.park_xy[0]) < .05) and (
+                if not all(isinstance(v, (int, float)) for v in (xpos, ypos)):  # Not known yet - e.g. not homed
+                    loop += 1
+                elif (abs(xpos - state.park_xy[0]) < .05) and (
                         abs(ypos - state.park_xy[1]) < .05):  # close enough for government work
                     break
                 else:
@@ -1532,15 +1495,16 @@ def copyLastFrame(f, frame):  # Makes copies and updates frame counter
     copies = int(state.end_hold)*int(state.fps)
     #  copies = end_hold*fps
     logger.debug('Using file --- ' + sourcefile + ' to make ' + str(copies) + ' copies')
+    last = frame  # The last frame there is
     for i in range(1, copies):
-        nf = str(frame + i).zfill(8)
-        targetfile = f + nf + '.jpeg'
-
+        targetfile = f + str(frame + i).zfill(8) + '.jpeg'
         try:
             shutil.copy(sourcefile, targetfile)
-        except shutil.Error as e:
+        except OSError as e:  # shutil.Error is an OSError
             logger.info('Error on copy ' + str(e))
-    return int(nf)  # Must be an integer for later math
+            break  # The frames must have no gaps
+        last = frame + i
+    return last
 
 
 def restartAction(stopped=False):
@@ -1667,20 +1631,25 @@ def deleteFileFolder(fname):
     fn = pathlib.Path(fname)  # fn is a pathlib object
 
     if fn.exists():
-        def removeReadonly(func, path, exc_info):
-            if func not in (os.unlink, os.rmdir) or exc_info[1].winerror != 5:
-                raise exc_info[1]
+        def removeReadonly(func, path, error):
+            # Windows: a read-only file can't be deleted (access denied) - make it writable and try again
+            if func not in (os.unlink, os.rmdir) or getattr(error, 'winerror', None) != 5:
+                raise error
             os.chmod(path, stat.S_IWRITE)
             func(path)
 
-        if fn.is_file():
-            try:
+        try:
+            if fn.is_file():
                 fn.unlink()
-                logger.debug('Deleted file ' + fname)
-            except Exception as e:
-                logger.info('Error deleting file ' + str(e))
-        elif fn.is_dir():
-            shutil.rmtree(fn, onerror=removeReadonly)
+                logger.debug('Deleted file ' + str(fname))
+            elif fn.is_dir():
+                if sys.version_info >= (3, 12):
+                    shutil.rmtree(fn, onexc=removeReadonly)
+                else:  # onerror is deprecated from 3.12
+                    shutil.rmtree(fn, onerror=lambda func, path, exc_info: removeReadonly(func, path, exc_info[1]))
+                logger.debug('Deleted folder ' + str(fname))
+        except OSError as e:
+            logger.info('Error deleting ' + str(fname) + ' -- ' + str(e))
         state.filesVersion += 1
     return
 
@@ -2020,6 +1989,7 @@ def nextAction(nextaction):
 ###################################
 # gcode command prefix - matched ignoring case so older DuetLapse3. commands still work
 messageMacro = 'M3291'  # The gcode macro that queues messages for duetLapse3 (M3291.g)
+m3291Paths = re.compile(r'/snapshot|/change|/command/[A-Za-z]+')  # The only api paths gcode can call - exactly, so not e.g. /command/../delete
 
 
 def handleMessages(seq, ring):
@@ -2055,7 +2025,7 @@ def handleMessages(seq, ring):
 def actionM3291(message):
     # A gcode command is a request to the http api, e.g. /command/start or /change?capture_seconds=30.  Only these ones: gcode can't delete files etc
     path = message.partition('?')[0]
-    if path in ['/snapshot', '/change'] or path.startswith('/command/'):
+    if m3291Paths.fullmatch(path):
         gcodeWorker.submit(callApi, message)
     else:
         logger.info('M3291 command not recognised: ' + message)
@@ -2249,7 +2219,7 @@ def localIp():
         s.connect(('10.255.255.255', 1))  # doesn't even have to be reachable
         return s.getsockname()[0]
     except Exception as e:
-        logger.critical(f'''Unknown error trying to get the local IP address''')
+        logger.critical('Unknown error trying to get the local IP address')
         logger.critical(f'''{e}''')
         forceQuit(1)
     finally:
@@ -2289,7 +2259,7 @@ def forceQuit(code):
 def startup():
     setStartValues()  # Default startup global values
 
-    if state.httpListener and state.restarting is False:
+    if state.restarting is False:
         startHttpListener()
         openBrowser()  # Run by hand (remote SBC or standalone, or the SBC itself) - not as the plugin
 
@@ -2348,7 +2318,6 @@ def main():
     # Allowed Commands
     # commands = ['start', 'stop', 'pause', 'continue', 'printcomplete']
 
-    state.httpListener = False  # Indicates if an integral httpListener should be started
     state.win = False  # Windows OS
     state.pid = ''  # pid for this instance - used for temp filenames
 

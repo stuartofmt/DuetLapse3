@@ -70,7 +70,6 @@ ffmpeg = None  # The ffmpeg program used to make videos - set in checkDependenci
 plugin = None  # True if running as the DSF plugin - set in startup()
 pid = None  # pid for this instance - used for temp filenames
 duetname = None
-httpListener = None  # True if an integral http listener should be started
 ip = None  # ip address of this machine - published for the DWC page
 
 ###########################

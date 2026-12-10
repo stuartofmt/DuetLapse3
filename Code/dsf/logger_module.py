@@ -120,7 +120,6 @@ def create_log_file(filename, previous):
             if isinstance(handler, logging.FileHandler):
                 handler.stream.write(startup)
                 handler.flush()
-    return logfilename
 
 
 def set_log_level(debug):

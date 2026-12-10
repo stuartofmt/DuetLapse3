@@ -11,7 +11,7 @@ import os
 import threading
 import urllib.parse
 
-from fastapi import APIRouter, Body, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 
 import camera
@@ -24,7 +24,34 @@ from logger_module import logger
 # duetLapse3 runs as __main__, so importing it here would load a second copy.
 dl3 = None
 
-router = APIRouter()
+
+###########################
+# Requests from other web sites
+# There is no login, so a page on another site could otherwise make the browser of someone using duetLapse3 call it -
+# e.g. <img src="http://<ip>:<port>/command/terminate">.  Browsers say where a request comes from (Sec-Fetch-Site, or
+# Origin / Referer in older ones): one from another site is refused.  Scripts, curl and gcode commands (M3291) send
+# none of these, and the address typed in the browser is Sec-Fetch-Site none - they are allowed
+###########################
+
+def from_other_site(request):
+    site = request.headers.get('sec-fetch-site')
+    if site is not None:
+        return site not in ['same-origin', 'none']
+    source = request.headers.get('origin') or request.headers.get('referer')
+    if not source or source == 'null':
+        return source == 'null'  # null: a sandboxed or privacy-restricted page
+    return urllib.parse.urlsplit(source).netloc.lower() != request.headers.get('host', '').lower()
+
+
+def same_site_only(request: Request):
+    if request.url.path in ['/', '/index'] and not any(api in legacyApis for api in request.query_params):
+        return  # The page itself - e.g. in DWC's iframe
+    if from_other_site(request):
+        logger.info('Refused ' + request.url.path + ' - the request came from another web site')
+        raise HTTPException(status_code=403, detail='Requests from other web sites are not allowed')
+
+
+router = APIRouter(dependencies=[Depends(same_site_only)])
 
 # The built page (see ui/README.md)
 appDir = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'static', 'app')
@@ -72,9 +99,57 @@ def status_data():
     }
 
 
+###########################
+# Files the page can use - only those in the image folder (topDir), and the logfiles
+###########################
+
+def inside(path, folder):
+    # True if path is folder or is in it (links followed)
+    try:
+        real, top = os.path.realpath(path), os.path.realpath(folder)
+        return os.path.commonpath([real, top]) == top
+    except (TypeError, ValueError):  # e.g. not text, or on another drive (Windows)
+        return False
+
+
+def in_image_folder(path, top_allowed=True):
+    # top_allowed False: the image folder itself is refused (it can't be deleted, zipped or made into a video)
+    if not isinstance(path, str) or path == '' or not inside(path, state.topDir):
+        return False
+    return top_allowed or os.path.realpath(path) != os.path.realpath(state.topDir)
+
+
+def log_files():
+    return [] if state.no_log else [state.logfilename, os.path.join(state.configdir, dl3.previousLogFileName)]
+
+
+def readable(path):
+    return in_image_folder(path) or (isinstance(path, str) and path != '' and
+                                     os.path.realpath(path) in [os.path.realpath(f) for f in log_files()])
+
+
+def refused(path):
+    logger.info('Refused ' + str(path) + ' - only files in the image folder ' + str(state.topDir) + ' can be used')
+    return PlainTextResponse('Only files in the image folder can be used', status_code=403)
+
+
+def delete_path(path):
+    if not in_image_folder(path, top_allowed=False):
+        return refused(path)
+    dl3.deleteFileFolder(path)
+    return None
+
+
+def zip_path(path):
+    if not in_image_folder(path, top_allowed=False):
+        return refused(path)
+    dl3.makeArchive(path)
+    return None
+
+
 def files_data(path):
     # The files and folders in path ('' = the top folder), and what can be done with each
-    if path in ['', 'true']:
+    if path == '':
         path = state.topDir
     if not os.path.isdir(path):
         return None
@@ -87,7 +162,7 @@ def files_data(path):
     jpegfiles = ['.jpeg', '.jpg']
     deletablefiles = ['.mp4', '.zip', '.log']
     kinds = {'.jpeg': 'image', '.jpg': 'image', '.png': 'image', '.mp4': 'video', '.zip': 'zip', '.log': 'log'}
-    dirPid = str(state.pid) + '_' + str(state.pidIncrement)  # The current job - not deletable
+    dirPid = str(state.pid) + '_' + str(state.pidIncrement)  # The current job - its folder (and anything in it) is not deletable
 
     entries = []
     for name in names:
@@ -104,20 +179,27 @@ def files_data(path):
         imageFiles = []
         if isDir:
             imageFiles = folder_images(full, jpegfiles)
-            deletable = dirPid not in full
-        elif ext in deletablefiles and name != 'startup.log' and dirPid not in full:
+            deletable = not current_job(full, dirPid)
+        elif ext in deletablefiles and name != 'startup.log' and not current_job(full, dirPid):
             deletable = True
         images = len(imageFiles) > 0
         entries.append({'name': name, 'path': full, 'isDir': isDir, 'kind': 'folder' if isDir else kinds.get(ext, 'file'),
                         'size': None if isDir else info.st_size, 'modified': info.st_mtime,
                         'images': len(imageFiles) if isDir else None,
                         'videos': folder_videos(full) if isDir else None,
-                        'thumbnail': thumbnail(full, imageFiles) if images else (full if kinds.get(ext) == 'image' else None),
+                        'thumbnail': thumbnail(imageFiles) if images else (full if kinds.get(ext) == 'image' else None),
                         'canDelete': deletable, 'canZip': deletable and images, 'canVideo': deletable and images})
     entries.sort(key=lambda e: -e['modified'])  # Newest first
 
     isTop = os.path.realpath(path) == os.path.realpath(state.topDir)
     return {'path': path, 'top': state.topDir, 'parent': None if isTop else os.path.dirname(path), 'entries': entries}
+
+
+def current_job(path, dirPid):
+    # True if path is the current job's folder (<pid>_<n>, or <pid>_<n>_<jobname> once renamed) or is in it
+    rel = os.path.relpath(os.path.realpath(path), os.path.realpath(state.topDir))
+    first = rel.split(os.sep)[0]
+    return first == dirPid or first.startswith(dirPid + '_')
 
 
 def log_size():
@@ -191,13 +273,15 @@ def folder_videos(folder):
     return sum(len(files_in(sub, ['.mp4'])) for sub in subfolders(folder))
 
 
-def thumbnail(folder, imageFiles):
+def thumbnail(imageFiles):
     # The latest Camera1 image (or the latest image if there is no Camera1 image)
     camera1 = [f for f in imageFiles if os.path.basename(f).startswith('Camera1_')]
     return (camera1 or imageFiles)[-1]
 
 
 def get_file(path):
+    if not readable(path):
+        return refused(path)
     if not os.path.isfile(path):
         return PlainTextResponse('Requested file ' + path + ' is not a file.', status_code=404)
     logger.debug('Trying to get file ' + path)
@@ -208,6 +292,8 @@ def get_file(path):
 
 
 def make_video(path, xtratime, cameras=None):
+    if not in_image_folder(path, top_allowed=False):
+        return 'Only folders in the image folder can be made into a video'
     return dl3.startMakeVideo(path, xtratime, False, cameras) or ''  # False => waits for the video
 
 
@@ -230,6 +316,20 @@ def config_values():
     except (OSError, ValueError) as e:
         return {}, Message('settingsUnreadableDefaults', 'Could not read the settings file - showing the defaults. ' + str(e), error=str(e))
     return {k: dl3.newValue(k, v) for section in config.values() if isinstance(section, dict) for k, v in section.items()}, ''
+
+
+# The printer password is never sent to the page: when there is one, this is sent instead, and it keeps the
+# saved password when it comes back.  Blank means no password, so it can't be used for that
+PASSWORD_KEPT = '\u2022' * 8
+
+
+def hide_password(key, value):
+    return PASSWORD_KEPT if key == 'duet_password' and value not in ['', None] else value
+
+
+def kept_password(settings):
+    # settings without the password if it is the placeholder - the saved one is kept
+    return {k: v for k, v in settings.items() if not (k == 'duet_password' and v == PASSWORD_KEPT)}
 
 
 def setting_type(key, default):
@@ -256,7 +356,7 @@ def settings_data(names):
         for key, default in dl3.DEFAULTS[name].items():
             value = values.get(key, default)
             used = inUse.get(key)
-            settings.append({'key': key, 'value': value, 'default': default,
+            settings.append({'key': key, 'value': hide_password(key, value), 'default': hide_password(key, default),
                              'type': setting_type(key, default), 'choices': dl3.CHOICES.get(key),
                              'readonly': key in dl3.configExtras,
                              'inUse': used if used is not None and str(used) != str(value) else None})  # Only when it differs
@@ -323,6 +423,7 @@ def save_result(errors, success):
 
 def save_config(settings):
     # Save the settings to duetLapse3.json and use them straight away - apart from those that have to wait (see dl3.useSettings)
+    settings = kept_password(settings)
     errors = port_errors(settings) or update_config_file(settings)
     if errors:
         return save_result(errors, '')
@@ -407,7 +508,7 @@ def connect_printer(settings):
     if state.connectionState:
         message = Message('alreadyConnected', 'Already connected to the printer')
         return JSONResponse({'saved': False, 'errors': {}, 'errorCodes': {}, 'message': message, 'messageCode': coded(message)}, status_code=409)
-    settings = {k: v for k, v in settings.items() if k in ['duet_ip', 'duet_port', 'duet_password'] and not (k == 'duet_password' and v in ['', None])}
+    settings = {k: v for k, v in kept_password(settings).items() if k in ['duet_ip', 'duet_port', 'duet_password'] and not (k == 'duet_password' and v in ['', None])}
     errors = update_config_file(settings)
     if errors:
         return save_result(errors, '')
@@ -447,9 +548,13 @@ def enable_camera(key, enabled):
     # Switch a camera on or off - saved to duetLapse3.json and used straight away
     if key not in cameraEnables:
         return JSONResponse({'saved': False, 'errors': {'': 'Unknown camera ' + str(key)}, 'message': 'Not saved'}, status_code=400)
-    errors = update_config_file({key: bool(enabled)})
+    try:
+        enabled = dl3.checkSetting(key, enabled, True)  # true / false - the text "false" is false
+    except ValueError as e:
+        return save_result({key: e.args[0]}, '')
+    errors = update_config_file({key: enabled})
     if not errors:
-        setattr(state, key, bool(enabled))
+        setattr(state, key, enabled)
         logger.info('Camera' + key[-1] + (' switched on' if enabled else ' switched off'))
     camera = 'Camera' + key[-1]
     if enabled:
@@ -507,7 +612,7 @@ def terminate_process():
 @router.get('/index')  # Same as duetPrintGuard
 def index(request: Request):
     # Other query parameters (e.g. ?theme=dark&mobile=true from the DWC page) are for the page
-    if any(api in legacyPages or api in legacyActions or api == 'getfile' for api in request.query_params):
+    if any(api in legacyApis for api in request.query_params):
         return legacy_api(request)  # The older ?<api>=<value> form
     page = os.path.join(appDir, 'index.html')
     if not os.path.isfile(page):
@@ -570,6 +675,8 @@ def api_log(offset: int = -1, number: int = 0, previous: bool = False):  # offse
 
 @router.get('/api/files')
 def api_files(path: str = ''):  # '' = the top folder
+    if path != '' and not in_image_folder(path):
+        return JSONResponse({'detail': 'Only folders in the image folder can be listed'}, status_code=403)
     data = files_data(path)
     if data is None:
         return JSONResponse({'detail': 'Requested path ' + path + ' is not a folder.'}, status_code=404)
@@ -673,14 +780,12 @@ def videosettings(fps: str = None, minvideo: str = None, maxvideo: str = None):
 
 @router.get('/delete')
 def delete(path: str):
-    dl3.deleteFileFolder(path)
-    return Response(status_code=204)
+    return delete_path(path) or Response(status_code=204)
 
 
 @router.get('/zip')
 def zip_folder(path: str):
-    dl3.makeArchive(path)
-    return Response(status_code=204)
+    return zip_path(path) or Response(status_code=204)
 
 
 @router.get('/getfile')
@@ -695,18 +800,28 @@ def getfile(path: str):
 # Calls that return something
 legacyPages = {
     'snapshot': lambda args: snapshot(),
-    'video': lambda args: make_video(args[0], args[1] == 'True'),  # ?video=<path>&video=True|False
+    'video': lambda args: legacy_video(args),  # ?video=<path>&video=True|False
 }
 
 # Calls that only do something
 legacyActions = {
     'command': lambda args: update_command(args),
-    'delete': lambda args: dl3.deleteFileFolder(args),
-    'zip': lambda args: dl3.makeArchive(args),
+    'delete': lambda args: delete_path(args),
+    'zip': lambda args: zip_path(args),
     'fps': lambda args: dl3.changeFps(args),
     'minvideo': lambda args: dl3.changeMinvideo(args),
     'maxvideo': lambda args: dl3.changeMaxvideo(args),
 }
+
+
+legacyApis = set(legacyPages) | set(legacyActions) | {'getfile'}
+
+
+def legacy_video(args):
+    # ?video=<path> or ?video=<path>&video=True|False (True = add end_hold)
+    if isinstance(args, str):
+        return make_video(args, False)
+    return make_video(args[0], args[1] == 'True')
 
 
 def legacy_api(request):
@@ -716,11 +831,13 @@ def legacy_api(request):
     for api, value in query.items():
         args = value[0] if len(value) == 1 else value
         if api == 'getfile':
-            return get_file(args)
+            return get_file(value[0])
         elif api in legacyPages:
             result = legacyPages[api](args)
         elif api in legacyActions:
-            legacyActions[api](args)
+            reply = legacyActions[api](value[0] if api in ['delete', 'zip'] else args)
+            if isinstance(reply, Response):  # Refused
+                return reply
     if result is not None:
         return PlainTextResponse(result)
     return Response(status_code=204)
