@@ -164,6 +164,18 @@ What changed since the 3.6 version (DuetLapse3 5.3.7, for DWC / DSF 3.6), descri
 
 Bugs that existed before this work:
 
+- **Files outside the image folder:** the API could read, list, delete or zip any file or folder on the computer. It is now limited to the image folder (and the log files) - see [web API](web-api.md#limits).
+- **Requests from other web sites:** any web page could make the browser of someone using duetLapse3 call its actions (e.g. delete files, terminate). These are now refused.
+- **Printer password on the page:** the Config tab was sent the printer password. It now gets a placeholder that keeps the password when saved.
+- **Gcode commands:** `M3291 B"/command/../delete?..."` got past the check that gcode can only use `/command/...`, `/change` and `/snapshot`.
+- **Passwords with `&`, `#`, `+` or `%`:** they were not URL-encoded, so logging in to the printer failed.
+- **Unexpected stops:** duetLapse3 stopped (UNRECOVERABLE ERROR) when `end_hold` × `fps` was 1, when the printer was lost while parking, when a folder or video could not be moved, and when the printer address could not be used in a URL.
+- **Camera2 video:** when Camera1 had too few images for a video, Camera2's video wasn't made either.
+- **Deleting folders on Linux:** an error deleting a folder was reported as a different error.
+- **Folders that couldn't be deleted:** a folder such as `1234_10` couldn't be deleted while `1234_1` was the current print's.
+- **`?video=<path>`:** with no `True`/`False` after it, the old video call used the wrong folder.
+- **Switching a camera on or off:** `"enabled": "false"` (text) switched the camera on.
+
 - **Pause:** pause from the page or gcode didn't stop images being taken.
 - **`end_hold`:** it was never added to the video at the end of a print.
 - **Continue:** Continue from the page never returned and kept one CPU core busy.

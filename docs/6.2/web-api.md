@@ -13,11 +13,18 @@ All of these use GET.
 | `/snapshot` | Make a video of the images so far (`?camera=1` or `?camera=2` for one camera) |
 | `/makevideo?path=<folder>&xtratime=false` | Make a video from an image folder |
 | `/videosettings?fps=<n>&minvideo=<n>&maxvideo=<n>` | Change the video settings (give any of them): `minvideo` sets `min_video_seconds`, `maxvideo` sets `video_length`. The parameter names are kept from earlier versions |
-| `/getfile?path=<file>` | Download a file |
+| `/getfile?path=<file>` | Download a file in the image folder, or the log file |
 | `/zip?path=<folder>` | Zip an image folder |
-| `/delete?path=<file or folder>` | Delete a file or folder |
+| `/delete?path=<file or folder>` | Delete a file or folder in the image folder |
 | `/camera/preview?url=<camera url>` | One image from a camera URL |
 | `/camera/snapshot?camera=<1 or 2>` | One image now from that camera, if it's in use (404 if not). The Status tab shows it until the first image is captured |
+
+## Limits
+
+duetLapse3 has no login, so the API protects itself in two ways:
+
+- **Only the image folder.** `/getfile`, `/api/files`, `/delete`, `/zip` and `/makevideo` only accept paths inside the image folder (`<image_dir>/<computer>/<printer>`); `/getfile` also serves the log files. Anything else gets a 403. The image folder itself can't be deleted, zipped or made into a video.
+- **Not from other web sites.** A request that a browser says came from another site (or from another port on the same computer, such as DWC's own page) gets a 403, so a web page can't make your browser start, stop, delete or zip. The page itself loads anywhere, including in DWC. Scripts, `curl` and gcode commands (`M3291`) aren't affected; neither is typing an action URL into the browser's address bar.
 
 ## Data
 
@@ -29,7 +36,7 @@ The page reads its data as JSON:
 | `/api/events` | The same status as Server-Sent Events, sent whenever it changes, plus `files` and `settings` events when files are deleted or zipped and when the settings are saved, and `log` events when the log file grows or a new one starts |
 | `/api/files?path=<folder>` | The files in a folder (blank = the top folder) |
 | `/api/log?offset=<n>&number=<n>` | The log file from byte `offset`, in whole lines, with the `offset` and log `number` to ask for next. With no offset, or if a new log has started since `number`: the last 256 KB. `previous` is the path of the previous log |
-| `/api/settings?tab=<tab>` | The settings shown on a tab (`config` is General on the Config tab, and `capture`, `execution` and `files` are its other tabs, or `video`), with their values |
+| `/api/settings?tab=<tab>` | The settings shown on a tab (`config` is General on the Config tab, and `capture`, `execution` and `files` are its other tabs, or `video`), with their values. The printer password is never sent: when one is set, `••••••••` is sent instead, and saving that keeps the password |
 | `/api/cameras` | Each camera's URL and whether it is on |
 
 ## Saving settings
