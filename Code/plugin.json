@@ -12,7 +12,7 @@
 	"sbcExecutableArguments": "/opt/dsf/sd/sys/duetLapse3",
 	"sbcOutputRedirected": false,
 	"sbcPermissions": ["commandExecution", "objectModelReadWrite", "objectModelRead","networkAccess", "webcamAccess", "readSystem", "writeSystem", "fileSystemAccess","launchProcesses", "managePlugins"],
-	"sbcPythonDependencies": ["--python>=3.11", "requirements1.txt"],
+	"sbcPythonDependencies": ["--python>=3.11", "requirements.txt"],
 	"sbcPackageDependencies": ["python3","ffmpeg"],
 	"data": {"ip": "", "port": 0}
  }
