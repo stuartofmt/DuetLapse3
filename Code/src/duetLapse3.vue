@@ -89,9 +89,7 @@ onDeactivated(() => postToPage({ type: 'visibility', visible: false }));
 watch(() => theme.global.current.value, sendTheme, { deep: true });
 
 const onMessage = (event) => {
-	if (event.data == 'reply') {
-		console.log('Reply received!');
-	} else if (event.source === iframe.value?.contentWindow && event.data?.source === pluginName && event.data.type === 'theme-request') {
+	if (event.source === iframe.value?.contentWindow && event.data?.source === pluginName && event.data.type === 'theme-request') {
 		sendTheme();
 	}
 };

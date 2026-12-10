@@ -115,6 +115,8 @@ DEFAULTS = {
 CHOICES = {'capture_on': ['layer', 'pause', 'timed'], 'start_mode': ['on_print', 'now', 'stop'], 'on_print_complete': ['ready', 'stop', 'terminate'],
            'image_cleanup': ['on_start', 'on_print_complete', 'never'], 'logging': ['normal', 'verbose', 'none']}
 configExtras = ['UI_ip']  # Written by duetLapse3, not read as a setting
+# duet_ip: a host name or IPv4 address, with an optional :port (the old way) - it names the image folder, so nothing else
+printerAddressPattern = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*(:[0-9]{1,5})?')
 
 
 def flatDefaults():
@@ -191,6 +193,10 @@ def checkSetting(key, val, default):
             raise ValueError(Message('notList', key + ' must be a list of ' + str(len(default)) + ' numbers e.g. ' + json.dumps(default),
                                      key=key, count=len(default), example=json.dumps(default)))
         return val
+    if key == 'duet_ip' and isinstance(val, str) and val.strip() != '' and (
+            not printerAddressPattern.fullmatch(val.strip()) or '..' in val):
+        raise ValueError(Message('notAddress', key + ' must be a printer address (e.g. 192.168.1.5 or myprinter.local), or blank, not "' + val + '"',
+                                 key=key, value=val))
     if key == 'capture_on' and val == 'none':  # The old name for timed
         return 'timed'
     if not isinstance(val, str):
@@ -403,8 +409,8 @@ def logBox(lines):
 
 def setTopDir():
     # The folder for this printer's images and videos, from image_dir and the printer's address.  False if it can't be made
-    # duetname used for filenames and directories
-    state.duetname = state.duet.replace('.', '-')
+    # duetname used for filenames and directories - one folder name, whatever the printer address holds
+    state.duetname = re.sub(r'[^A-Za-z0-9_:-]' if not state.win else r'[^A-Za-z0-9_-]', '-', state.duet) or 'printer'
 
     if state.image_dir == '':  # The settings folder - argument 1, or this program's folder
         state.image_dir = state.configdir
@@ -414,8 +420,12 @@ def setTopDir():
         state.image_dir = './' + state.image_dir
         state.image_dir = os.path.normpath(state.image_dir)  # get slashes in correct direction
 
-    state.topDir = os.path.join(state.image_dir, socket.getfqdn(), state.duetname)
+    state.topDir = os.path.join(state.image_dir, socket.getfqdn().replace(os.sep, '-'), state.duetname)
     logger.debug('The top level dir is ' + state.topDir)
+    # Must be two folders below image_dir: everything in it can be deleted from the page, and cleanup walks it
+    if os.path.dirname(os.path.dirname(os.path.realpath(state.topDir))) != os.path.realpath(state.image_dir):
+        logger.info('The image folder ' + state.topDir + ' is not inside ' + state.image_dir + ' - not used')
+        return False
 
     if not os.path.isdir(state.topDir):  # If not already exists - create
         try:

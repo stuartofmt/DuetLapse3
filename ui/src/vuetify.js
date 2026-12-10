@@ -8,7 +8,7 @@ import "./app.css";
 import { createApp } from "vue";
 import { createVuetify } from "vuetify";
 import { aliases, mdi } from "vuetify/iconsets/mdi-svg";
-import { embedded, query, PLUGIN } from "./env.js";
+import { embedded, fromParent, query, PLUGIN } from "./env.js";
 
 function prefersDark() {
 	return window.matchMedia?.("(prefers-color-scheme: dark)").matches === true;
@@ -37,7 +37,7 @@ function followParentTheme(vuetify) {
 	if (embedded) {
 		window.addEventListener("message", (event) => {
 			const msg = event.data;
-			if (event.source !== window.parent || msg?.source !== PLUGIN || msg.type !== "theme") {
+			if (!fromParent(event) || msg.type !== "theme") {
 				return;
 			}
 			const name = msg.dark ? "dark" : "light";

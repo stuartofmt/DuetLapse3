@@ -6,8 +6,11 @@ It reads its data from the /api/... routes (JSON) and uses the action routes (/c
 The older API, http://<ip>:<port>/?<api>=<value> (e.g. ?command=start), still works for the actions - see legacy_api.
 """
 import asyncio
+import functools
 import json
 import os
+import re
+import socket
 import threading
 import urllib.parse
 
@@ -40,7 +43,8 @@ def from_other_site(request):
     source = request.headers.get('origin') or request.headers.get('referer')
     if not source or source == 'null':
         return source == 'null'  # null: a sandboxed or privacy-restricted page
-    return urllib.parse.urlsplit(source).netloc.lower() != request.headers.get('host', '').lower()
+    hosts = [request.headers.get(h, '').lower() for h in ['host', 'x-forwarded-host']]  # x-forwarded-host: behind a proxy
+    return urllib.parse.urlsplit(source).netloc.lower() not in hosts
 
 
 def same_site_only(request: Request):
@@ -133,9 +137,20 @@ def refused(path):
     return PlainTextResponse('Only files in the image folder can be used', status_code=403)
 
 
+def current_dir_pid():
+    return str(state.pid) + '_' + str(state.pidIncrement)  # The current job's folder starts with this
+
+
+def in_use(path):
+    logger.info('Refused ' + str(path) + ' - it is the current print job\'s')
+    return PlainTextResponse('The current print job\'s files can not be changed', status_code=409)
+
+
 def delete_path(path):
     if not in_image_folder(path, top_allowed=False):
         return refused(path)
+    if current_job(path, current_dir_pid()):
+        return in_use(path)
     dl3.deleteFileFolder(path)
     return None
 
@@ -143,6 +158,8 @@ def delete_path(path):
 def zip_path(path):
     if not in_image_folder(path, top_allowed=False):
         return refused(path)
+    if current_job(path, current_dir_pid()):
+        return in_use(path)
     dl3.makeArchive(path)
     return None
 
@@ -162,7 +179,7 @@ def files_data(path):
     jpegfiles = ['.jpeg', '.jpg']
     deletablefiles = ['.mp4', '.zip', '.log']
     kinds = {'.jpeg': 'image', '.jpg': 'image', '.png': 'image', '.mp4': 'video', '.zip': 'zip', '.log': 'log'}
-    dirPid = str(state.pid) + '_' + str(state.pidIncrement)  # The current job - its folder (and anything in it) is not deletable
+    dirPid = current_dir_pid()  # The current job - its folder (and anything in it) is not deletable
 
     entries = []
     for name in names:
@@ -516,17 +533,46 @@ def connect_printer(settings):
     return save_result({}, Message('savedConnecting', 'Saved - connecting to the printer at ' + duet_printer.printerAddress(), printer=duet_printer.printerAddress()))
 
 
+# A login in a camera url (http://user:password@host/...) - the password is never sent to the page.  PASSWORD_KEPT is
+# sent instead, and replaced by the saved password (for the same user) when it comes back
+CAMERA_LOGIN = re.compile(r'([A-Za-z][A-Za-z0-9+.-]*://[^/@:]*:)([^/@]*)@')
+
+
+def mask_camera_url(url):
+    return CAMERA_LOGIN.sub(lambda m: m.group(1) + (PASSWORD_KEPT if m.group(2) else '') + '@', url, count=1)
+
+
+def unmask_camera_url(url, saved):
+    # url with PASSWORD_KEPT replaced by the password of the first saved url with the same user
+    m = CAMERA_LOGIN.match(url)
+    if not m or m.group(2) != PASSWORD_KEPT:
+        return url
+    user = m.group(1).split('://', 1)[1]
+    for other in saved:
+        o = CAMERA_LOGIN.match(other or '')
+        if o and o.group(2) != PASSWORD_KEPT and o.group(1).split('://', 1)[1] == user:
+            return m.group(1) + o.group(2) + '@' + url[m.end():]
+    return url
+
+
+def saved_camera_urls(first=None):
+    # The camera urls saved and in use - first (a setting name) first
+    values, _ = config_values()
+    keys = ([first] if first else []) + [k for k in cameraUrls if k != first]
+    return [values.get(k, '') for k in keys] + [getattr(state, k) or '' for k in keys]
+
+
 def cameras_data():
     values, error = config_values()
     return {'error': error, 'errorCode': coded(error),
-            'cameras': [{'number': number, 'key': key, 'url': values.get(key, ''),
+            'cameras': [{'number': number, 'key': key, 'url': mask_camera_url(values.get(key, '')),
                          'enableKey': cameraEnables[number - 1], 'enabled': values.get(cameraEnables[number - 1], True) is not False}
                         for number, key in enumerate(cameraUrls, start=1)]}
 
 
 def save_cameras(settings):
     # Save the camera urls to duetLapse3.json and use them straight away
-    urls = {key: str(settings.get(key, '')).strip() for key in cameraUrls}
+    urls = {key: unmask_camera_url(str(settings.get(key, '')).strip(), saved_camera_urls(key)) for key in cameraUrls}
     errors = {}
     if state.camera1_on and not camera.is_http_url(urls['camera1_url']):
         errors['camera1_url'] = Message('camera1Needed', 'Camera1 needs an http url (a snapshot url or an MJPEG stream url) - or switch it off')
@@ -539,7 +585,7 @@ def save_cameras(settings):
     if not errors:
         for key, url in urls.items():
             if getattr(state, key) != url:
-                logger.info(key + ' changed to ' + url)
+                logger.info(key + ' changed to ' + mask_camera_url(url))
                 setattr(state, key, url)
     return save_result(errors, Message('savedCameras', 'Saved. The cameras are in use now.'))
 
@@ -567,7 +613,7 @@ def preview_image(url):
         return PlainTextResponse('Not an http url', status_code=400)
     data = camera.fetch_image(url)  # The same capture as the time lapse
     if data is None:
-        return PlainTextResponse('No image from ' + url, status_code=502)
+        return PlainTextResponse('No image from ' + mask_camera_url(url), status_code=502)
     return Response(data, media_type='image/jpeg', headers={'Cache-Control': 'no-store'})
 
 
@@ -608,6 +654,24 @@ def terminate_process():
 # The routes are plain def (not async) so FastAPI runs them in a thread - several of them wait
 ###########################
 
+@functools.lru_cache(maxsize=4)
+def frame_ancestors(ip, printer, settings):
+    # Only DWC may show the page in a frame - not another web site, which could trick clicks on it (clickjacking).
+    # DWC is on this computer (the plugin) or on the printer: by any of their names, on any port.  Cached - the names
+    # need DNS lookups - until the addresses change
+    printerHost = printer.rsplit(':', 1)[0] if printer.count(':') == 1 else printer
+    savedHost = (state.printerSettings or [''])[0]
+    hostname = socket.gethostname()
+    try:
+        fqdn = socket.getfqdn()
+    except OSError:
+        fqdn = ''
+    names = [ip, printerHost, str(savedHost).rsplit(':', 1)[0], hostname, hostname + '.local', fqdn, 'localhost', '127.0.0.1']
+    names = sorted({n for n in names if n and re.fullmatch(r'[A-Za-z0-9._-]+', n)})
+    sources = ' '.join(scheme + '://' + n + ':*' for n in names for scheme in ['http', 'https'])
+    return "frame-ancestors 'self' " + sources
+
+
 @router.get('/')
 @router.get('/index')  # Same as duetPrintGuard
 def index(request: Request):
@@ -617,7 +681,8 @@ def index(request: Request):
     page = os.path.join(appDir, 'index.html')
     if not os.path.isfile(page):
         return PlainTextResponse('The duetLapse3 page has not been built - see ui/README.md', status_code=500)
-    return FileResponse(page, headers={'Cache-Control': 'no-cache'})  # So an updated plugin's page is used
+    return FileResponse(page, headers={'Cache-Control': 'no-cache',  # So an updated plugin's page is used
+                                       'Content-Security-Policy': frame_ancestors(state.ip, duet_printer.printerAddress(), str(state.printerSettings))})
 
 
 @router.get('/api/status')
@@ -726,7 +791,7 @@ def cameras_enable(settings: dict = Body(...)):  # {key: camera1_on | camera2_on
 
 @router.get('/camera/preview')
 def camera_preview(url: str):  # One image from the camera url, fetched by duetLapse3
-    return preview_image(url)
+    return preview_image(unmask_camera_url(url, saved_camera_urls()))
 
 
 @router.get('/camera/snapshot')

@@ -381,6 +381,7 @@
 		"notText": "{key} must be text (in quotes), not {value}",
 		"notChangeable": "{key} can not be changed while running",
 		"notChoice": "{key} must be one of {choices}, not \"{value}\"",
+		"notAddress": "{key} must be a printer address (e.g. 192.168.1.5 or myprinter.local), or blank, not \"{value}\"",
 		"minvideoTooBig": "Minimum video length ({min}) can not be more than Maximum video length ({max})",
 		"maxvideoTooSmall": "Maximum video length must be 0 (off) or at least Minimum video length ({min})",
 		"camera1Needed": "Camera1 needs an http url (a snapshot url or an MJPEG stream url) - or switch it off",
