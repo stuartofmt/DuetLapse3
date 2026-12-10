@@ -4,7 +4,7 @@
     "author": "Stuartofmt",
     "version": "6.2.0-beta.6",
     "license": "GPL-2.0-or-later",
-    "homepage": "https://github.com/stuartofmt/DuetLapse3/tree/main/docs/6.2",
+    "homepage": "https://github.com/stuartofmt/DuetLapse3/blob/3.7.1/README.md",
 	"sbcRequired": true,
 	"dwcVersion": "3.7",
     "sbcDsfVersion": "3.7",
