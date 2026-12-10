@@ -382,6 +382,7 @@
 		"notChangeable": "{key} no se puede cambiar durante la ejecución",
 		"notChoice": "{key} debe ser uno de {choices}, no «{value}»",
 		"notAddress": "{key} debe ser una dirección de impresora (p. ej. 192.168.1.5 o miimpresora.local) o estar en blanco, no «{value}»",
+		"passwordNeeded": "Vuelva a introducir la contraseña de la impresora: la dirección de la impresora ha cambiado",
 		"minvideoTooBig": "La duración mínima del vídeo ({min}) no puede ser mayor que la máxima ({max})",
 		"maxvideoTooSmall": "La duración máxima del vídeo debe ser 0 (desactivada) o al menos la duración mínima ({min})",
 		"camera1Needed": "La cámara 1 necesita una URL http (una URL de instantánea o de flujo MJPEG) – o desactívela",

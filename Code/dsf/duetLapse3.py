@@ -1696,6 +1696,7 @@ def startHttpListener():
     app = FastAPI(title='duetLapse3', version=duetLapse3Version)
     app.mount('/static/app', RevalidatedStaticFiles(directory=routes.appDir, check_dir=False), name='app')  # The built page (ui/)
     app.include_router(routes.router)
+    app.middleware('http')(routes.frame_header)  # Only DWC can show the pages in a frame
 
     config = uvicorn.Config(app, host='0.0.0.0', port=state.port,  # Every address of this computer - state.ip is the one shown
                             log_config=None, access_log=False,

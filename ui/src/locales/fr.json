@@ -382,6 +382,7 @@
 		"notChangeable": "{key} ne peut pas être modifié pendant le fonctionnement",
 		"notChoice": "{key} doit être l'une des valeurs {choices}, et non « {value} »",
 		"notAddress": "{key} doit être une adresse d'imprimante (par ex. 192.168.1.5 ou monimprimante.local) ou vide, et non « {value} »",
+		"passwordNeeded": "Saisissez à nouveau le mot de passe de l'imprimante : l'adresse de l'imprimante a changé",
 		"minvideoTooBig": "La durée minimale de la vidéo ({min}) ne peut pas dépasser la durée maximale ({max})",
 		"maxvideoTooSmall": "La durée maximale de la vidéo doit être 0 (désactivée) ou au moins égale à la durée minimale ({min})",
 		"camera1Needed": "La caméra 1 a besoin d'une URL http (une URL d'instantané ou de flux MJPEG) – ou désactivez-la",

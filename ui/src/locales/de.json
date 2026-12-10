@@ -382,6 +382,7 @@
 		"notChangeable": "{key} kann während des Betriebs nicht geändert werden",
 		"notChoice": "{key} muss eines von {choices} sein, nicht „{value}“",
 		"notAddress": "{key} muss eine Druckeradresse sein (z. B. 192.168.1.5 oder meindrucker.local) oder leer, nicht „{value}“",
+		"passwordNeeded": "Bitte das Druckerpasswort erneut eingeben – die Druckeradresse hat sich geändert",
 		"minvideoTooBig": "Die minimale Videolänge ({min}) darf nicht größer als die maximale Videolänge ({max}) sein",
 		"maxvideoTooSmall": "Die maximale Videolänge muss 0 (aus) oder mindestens die minimale Videolänge ({min}) sein",
 		"camera1Needed": "Kamera 1 braucht eine http-URL (eine Snapshot-URL oder eine MJPEG-Stream-URL) – oder schalten Sie sie aus",

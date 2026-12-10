@@ -15,6 +15,7 @@ import threading
 import urllib.parse
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 
 import camera
@@ -349,6 +350,27 @@ def kept_password(settings):
     return {k: v for k, v in settings.items() if not (k == 'duet_password' and v == PASSWORD_KEPT)}
 
 
+def printer_host(address):
+    # The host of a duet_ip setting - without the port the old way allowed (host:port).  Blank = this computer
+    address = str(address or '').strip().lower()
+    return address.rsplit(':', 1)[0] if address.count(':') == 1 else address
+
+
+def password_needed(settings, kept):
+    # A saved password is only kept for the printer it was saved for: if duet_ip changes to another host, it must be
+    # entered again - otherwise it would be sent to the new address.  kept: the password is not being given now.
+    # The default password and no password aren't secret, so they are kept anyway
+    if not kept or 'duet_ip' not in settings:
+        return {}
+    values, _ = config_values()
+    default = dl3.DEFAULTS['Environment']
+    saved = values.get('duet_password', default['duet_password'])
+    known = [printer_host(values.get('duet_ip', default['duet_ip'])), printer_host(state.duet)]  # As saved, and in use (e.g. blank = this computer's address)
+    if saved in ['', default['duet_password']] or printer_host(settings['duet_ip']) in known:
+        return {}
+    return {'duet_password': Message('passwordNeeded', 'Enter the printer password again - the printer address has changed')}
+
+
 def setting_type(key, default):
     if isinstance(default, bool):  # Before int - bool is a kind of int
         return 'bool'
@@ -441,7 +463,7 @@ def save_result(errors, success):
 def save_config(settings):
     # Save the settings to duetLapse3.json and use them straight away - apart from those that have to wait (see dl3.useSettings)
     settings = kept_password(settings)
-    errors = port_errors(settings) or update_config_file(settings)
+    errors = port_errors(settings) or password_needed(settings, 'duet_password' not in settings) or update_config_file(settings)
     if errors:
         return save_result(errors, '')
     values, _ = config_values()  # As saved - with the settings they must not conflict with, which may be on another tab
@@ -526,7 +548,7 @@ def connect_printer(settings):
         message = Message('alreadyConnected', 'Already connected to the printer')
         return JSONResponse({'saved': False, 'errors': {}, 'errorCodes': {}, 'message': message, 'messageCode': coded(message)}, status_code=409)
     settings = {k: v for k, v in kept_password(settings).items() if k in ['duet_ip', 'duet_port', 'duet_password'] and not (k == 'duet_password' and v in ['', None])}
-    errors = update_config_file(settings)
+    errors = password_needed(settings, 'duet_password' not in settings) or update_config_file(settings)
     if errors:
         return save_result(errors, '')
     dl3.printerChanged({k: dl3.checkSetting(k, v, dl3.DEFAULTS['Environment'][k]) for k, v in settings.items()})
@@ -535,22 +557,31 @@ def connect_printer(settings):
 
 # A login in a camera url (http://user:password@host/...) - the password is never sent to the page.  PASSWORD_KEPT is
 # sent instead, and replaced by the saved password (for the same user) when it comes back
-CAMERA_LOGIN = re.compile(r'([A-Za-z][A-Za-z0-9+.-]*://[^/@:]*:)([^/@]*)@')
+CAMERA_LOGIN = re.compile(r'\A([A-Za-z][A-Za-z0-9+.-]*://[^/@:]*:)([^/@]*)@')  # Only at the start - not e.g. in the query
 
 
 def mask_camera_url(url):
     return CAMERA_LOGIN.sub(lambda m: m.group(1) + (PASSWORD_KEPT if m.group(2) else '') + '@', url, count=1)
 
 
+def camera_login_for(url):
+    # (scheme, user, host, port) - a saved password is only used for the same camera login, never sent to another host
+    try:
+        u = urllib.parse.urlsplit(url)
+        return u.scheme.lower(), u.username, (u.hostname or '').lower(), u.port
+    except ValueError:  # e.g. a port that isn't a number
+        return None
+
+
 def unmask_camera_url(url, saved):
-    # url with PASSWORD_KEPT replaced by the password of the first saved url with the same user
+    # url with PASSWORD_KEPT replaced by the password of a saved url for the same scheme, user, host and port
     m = CAMERA_LOGIN.match(url)
     if not m or m.group(2) != PASSWORD_KEPT:
         return url
-    user = m.group(1).split('://', 1)[1]
+    wanted = camera_login_for(url)
     for other in saved:
         o = CAMERA_LOGIN.match(other or '')
-        if o and o.group(2) != PASSWORD_KEPT and o.group(1).split('://', 1)[1] == user:
+        if o and o.group(2) != PASSWORD_KEPT and wanted is not None and camera_login_for(other) == wanted:
             return m.group(1) + o.group(2) + '@' + url[m.end():]
     return url
 
@@ -672,6 +703,15 @@ def frame_ancestors(ip, printer, settings):
     return "frame-ancestors 'self' " + sources
 
 
+async def frame_header(request, call_next):
+    # Middleware: every html page (the page itself, and FastAPI's /docs) can only be framed by DWC - see frame_ancestors
+    response = await call_next(request)
+    if response.headers.get('content-type', '').startswith('text/html'):
+        response.headers['Content-Security-Policy'] = await run_in_threadpool(
+            frame_ancestors, state.ip, duet_printer.printerAddress(), str(state.printerSettings))  # Can need DNS lookups
+    return response
+
+
 @router.get('/')
 @router.get('/index')  # Same as duetPrintGuard
 def index(request: Request):
@@ -681,8 +721,7 @@ def index(request: Request):
     page = os.path.join(appDir, 'index.html')
     if not os.path.isfile(page):
         return PlainTextResponse('The duetLapse3 page has not been built - see ui/README.md', status_code=500)
-    return FileResponse(page, headers={'Cache-Control': 'no-cache',  # So an updated plugin's page is used
-                                       'Content-Security-Policy': frame_ancestors(state.ip, duet_printer.printerAddress(), str(state.printerSettings))})
+    return FileResponse(page, headers={'Cache-Control': 'no-cache'})  # So an updated plugin's page is used
 
 
 @router.get('/api/status')
